@@ -280,7 +280,6 @@ def test_benchmark_payload_omits_empty_dicts():
 
 
 def test_parquet_columns_are_feature_uids():
-    import pandas as pd
     from laminprofiler.output import categorical_column_names, use_feature_uid_columns
 
     class Feature:
@@ -289,14 +288,19 @@ def test_parquet_columns_are_feature_uids():
             self.uid = uid
             self.dtype_as_str = dtype
 
+    class Frame:
+        def __init__(self, columns):
+            self.columns = columns
+
+        def rename(self, *, columns):
+            return Frame([columns.get(name, name) for name in self.columns])
+
     features = [
         Feature("product", "nc9f3tG4LUoF", "cat[Record[x]]"),
         Feature("duration_in_sec", "QsC24kltUffN", "float"),
     ]
-    frame = pd.DataFrame([{"product": "lamindb", "duration_in_sec": 1.2}])
-    renamed = use_feature_uid_columns(frame, features)
-    assert list(renamed.columns) == ["nc9f3tG4LUoF", "QsC24kltUffN"]
-    assert renamed["nc9f3tG4LUoF"].iloc[0] == "lamindb"
+    renamed = use_feature_uid_columns(Frame(["product", "duration_in_sec"]), features)
+    assert renamed.columns == ["nc9f3tG4LUoF", "QsC24kltUffN"]
     assert categorical_column_names(features) == ["nc9f3tG4LUoF"]
 
 

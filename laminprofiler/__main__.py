@@ -29,6 +29,8 @@ from laminprofiler.output import (
     use_feature_uid_columns,
 )
 from laminprofiler.setup import (
+    BENCHMARKING_FEATURE_UIDS,
+    GIT_COMMITS_FEATURE_UIDS,
     ROOT_FEATURE_UIDS,
     ensure_git_commit,
     get_or_create_artifact_schema,
@@ -110,15 +112,16 @@ def record_benchmark(result, package_name: str, version: str, commit, runner) ->
     """Save one measurement on the current flow run."""
     package = ln.Record.get(name=package_name, type__name="LaminProfiler", is_type=True)
     task_type = ln.Record.get(name=result.name, type=package, is_type=True)
+    # Schema itype is Feature.uid, so record feature keys are feature uids.
     features = {
-        "package_version": version,
-        "duration_in_sec": result.duration,
-        "runner_env": runner,
-        "task_source_hash": result.source_hash,
-        "python_version": result.python_version,
+        BENCHMARKING_FEATURE_UIDS["package_version"]: version,
+        BENCHMARKING_FEATURE_UIDS["duration_in_sec"]: result.duration,
+        BENCHMARKING_FEATURE_UIDS["runner_env"]: runner,
+        BENCHMARKING_FEATURE_UIDS["task_source_hash"]: result.source_hash,
+        BENCHMARKING_FEATURE_UIDS["python_version"]: result.python_version,
     }
     if commit is not None:
-        features["commit_hash16"] = commit
+        features[ROOT_FEATURE_UIDS["commit_hash16"]] = commit
     payload = benchmark_payload(result)
     ln.Record(
         name=result.name,
@@ -184,7 +187,7 @@ def _save_coverage_record(coverage_xml: Path, product_name: str) -> None:
     git_commit_record = ensure_git_commit(hash16, product_record)
     git_commit_record.features.update_values(
         {
-            "coverage": ratio,
+            GIT_COMMITS_FEATURE_UIDS["coverage"]: ratio,
         }
     )
     schema = get_or_create_artifact_schema()

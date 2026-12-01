@@ -118,7 +118,7 @@ def categorical_column_names(features) -> list[str]:
 def use_feature_uid_columns(frame, features):
     """Rename feature-name columns to feature uids.
 
-    A schema with ``itype`` ``Feature.uid`` identifies each parquet column by
+    A schema with `itype` `Feature.uid` identifies each parquet column by
     that feature's uid.
     """
     rename = {}

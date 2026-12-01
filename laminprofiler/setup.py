@@ -295,9 +295,10 @@ def ensure_git_commit(hash16: str, product: ln.Record | None = None) -> ln.Recor
     record = ln.Record.filter(name=hash16, type=git_commits).one_or_none()
     if record is not None:
         return record
-    features = {"hash16": hash16}
+    # Schema itype is Feature.uid, so record feature keys are feature uids.
+    features = {GIT_COMMITS_FEATURE_UIDS["hash16"]: hash16}
     if product is not None:
-        features["product"] = product
+        features[ROOT_FEATURE_UIDS["product"]] = product
     return ln.Record(name=hash16, type=git_commits, features=features).save()
 
 
