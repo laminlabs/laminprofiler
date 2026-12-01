@@ -145,6 +145,13 @@ class FakeSchema:
         self._features.extend(items)
         return self
 
+    def remove(self, features):
+        items = features if isinstance(features, list) else [features]
+        for item in items:
+            if item in self._features:
+                self._features.remove(item)
+        return self
+
     def save(self, **kwargs):
         self.__class__._store[self.name] = self
         if getattr(self, "uid", None) is not None:
@@ -288,7 +295,7 @@ def test_setup_creates_registry_with_expected_schema(monkeypatch):
     assert features["commit_hash16"].type.uid == module.FEATURE_ROOT_TYPE_UID
     assert all(feature.type.is_type for feature in features.values())
     assert features["created_at"].values_through == "created_at"
-    assert features["created_at"].dtype == "datetime64[ns, UTC]"
+    assert features["created_at"].dtype == "datetime[UTC]"
     assert features["run"].values_through == "run"
     assert features["run"].dtype == "Run.uid"
     assert features["runner_env"].dtype is str
@@ -343,6 +350,52 @@ def test_setup_creates_str_runner_env_beside_legacy_ulabel(monkeypatch):
     assert runner_env.dtype is str
     assert runner_env.uid != legacy.uid
     assert legacy.type is None
+
+
+def test_setup_replaces_a_same_name_schema_member(monkeypatch):
+    module = _load_setup(monkeypatch)
+    legacy = FakeFeature("runner_env", "cat[ULabel[ljbGg49g]]").save()
+    legacy.uid = module.BENCHMARKING_FEATURE_UIDS["runner_env"]
+    existing = FakeSchema(
+        features=[legacy],
+        name=module.BENCHMARKING_SCHEMA_RECORD_NAME,
+    )
+    existing.uid = module.BENCHMARKING_SCHEMA_RECORD_UID
+    existing.save()
+
+    schema = module.get_or_create_schema()
+
+    assert schema is existing
+    runner_env = [
+        feature for feature in schema.features.all() if feature.name == "runner_env"
+    ]
+    assert runner_env[0] is not legacy
+    assert runner_env[0].dtype is str
+    assert legacy not in schema.features.all()
+
+
+def test_setup_rewrites_created_at_to_datetime_utc(monkeypatch):
+    module = _load_setup(monkeypatch)
+    created_at = FakeFeature("created_at", "datetime64[ns, UTC]").save()
+    created_at.uid = module.BENCHMARKING_FEATURE_UIDS["created_at"]
+    git_created_at = FakeFeature("created_at", "datetime").save()
+    git_created_at.uid = module.GIT_COMMITS_FEATURE_UIDS["created_at"]
+
+    schema = module.get_or_create_artifact_schema()
+
+    benchmark = next(
+        feature for feature in schema.features.all() if feature.name == "created_at"
+    )
+    assert benchmark is created_at
+    assert benchmark.dtype == "datetime[UTC]"
+    assert benchmark.values_through == "created_at"
+    git_schema = FakeSchema.get(module.GIT_COMMITS_SCHEMA_UID)
+    git = next(
+        feature for feature in git_schema.features.all() if feature.name == "created_at"
+    )
+    assert git is git_created_at
+    assert git.dtype == "datetime[UTC]"
+    assert git.values_through == "created_at"
 
 
 def test_setup_keeps_a_task_uid_when_the_name_changes(monkeypatch):
@@ -413,7 +466,7 @@ def test_git_commit_features_are_created(monkeypatch):
     assert features["coverage"].dtype is float
     created_at = features["created_at"]
     assert created_at.uid == module.GIT_COMMITS_FEATURE_UIDS["created_at"]
-    assert created_at.dtype == "datetime"
+    assert created_at.dtype == "datetime[UTC]"
     assert created_at.values_through == "created_at"
     coverage_xml = features["coverage_xml"]
     assert coverage_xml.uid == module.GIT_COMMITS_FEATURE_UIDS["coverage_xml"]

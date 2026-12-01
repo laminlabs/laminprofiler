@@ -119,6 +119,11 @@ def record_benchmark(result, package_name: str, version: str, commit, runner) ->
         BENCHMARKING_FEATURE_UIDS["runner_env"]: runner,
         BENCHMARKING_FEATURE_UIDS["task_source_hash"]: result.source_hash,
         BENCHMARKING_FEATURE_UIDS["python_version"]: result.python_version,
+        # created_at is required and mapped onto the record field. The database
+        # default is still unset while Record() validates the schema.
+        BENCHMARKING_FEATURE_UIDS["created_at"]: _flow_created_at(
+            _active_run()
+        ).to_pydatetime(),
     }
     if commit is not None:
         features[ROOT_FEATURE_UIDS["commit_hash16"]] = commit

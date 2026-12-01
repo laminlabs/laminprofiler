@@ -119,17 +119,28 @@ def _dtype_matches(feature: ln.Feature, dtype) -> bool:
     return stored == dtype or stored is dtype
 
 
-def _find_feature(name: str, uid: str | None, feature_type: ln.Feature, dtype):
-    if uid is not None:
-        feature = ln.Feature.filter(uid=uid).one_or_none()
-        # A pinned uid can still point at an older dtype, such as categorical runner_env.
-        if feature is not None and (dtype is not str or _is_str_feature(feature)):
-            return feature
-    for scope in (feature_type, None):
-        for feature in ln.Feature.filter(name=name, type=scope):
-            if _dtype_matches(feature, dtype):
-                return feature
-    return None
+def _reuse_feature(feature: ln.Feature, dtype, values_through):
+    """Keep a saved feature when its dtype can satisfy this definition."""
+    changed = False
+    if not _dtype_matches(feature, dtype):
+        stored = _stored_dtype(feature)
+        # values_through="created_at" accepts only datetime[UTC].
+        if (
+            dtype != "datetime[UTC]"
+            or not isinstance(stored, str)
+            or not stored.startswith("datetime")
+        ):
+            return None
+        feature._dtype_str = dtype
+        if not isinstance(getattr(type(feature), "dtype", None), property):
+            feature.dtype = dtype
+        changed = True
+    if values_through is not None and feature.values_through != values_through:
+        feature.values_through = values_through
+        changed = True
+    if changed:
+        feature.save()
+    return feature
 
 
 def _get_or_create_feature(
@@ -142,16 +153,24 @@ def _get_or_create_feature(
 ) -> ln.Feature:
     if uid is None:
         uid = ROOT_FEATURE_UIDS.get(name, BENCHMARKING_FEATURE_UIDS.get(name))
-    feature = _find_feature(name, uid, feature_type, dtype)
-    if feature is None:
-        kwargs = {"name": name, "dtype": dtype, "type": feature_type}
-        if values_through is not None:
-            kwargs["values_through"] = values_through
-        feature = ln.Feature(**kwargs)
-        if uid is not None and ln.Feature.filter(uid=uid).one_or_none() is None:
-            feature.uid = uid
-        return feature.save()
-    return feature
+    # A pinned uid can still point at an older dtype, such as categorical runner_env.
+    if uid is not None:
+        pinned = ln.Feature.filter(uid=uid).one_or_none()
+        if pinned is not None:
+            reused = _reuse_feature(pinned, dtype, values_through)
+            if reused is not None:
+                return reused
+    for scope in (feature_type, None):
+        for feature in ln.Feature.filter(name=name, type=scope):
+            if _dtype_matches(feature, dtype):
+                return _reuse_feature(feature, dtype, values_through)
+    kwargs = {"name": name, "dtype": dtype, "type": feature_type}
+    if values_through is not None:
+        kwargs["values_through"] = values_through
+    feature = ln.Feature(**kwargs)
+    if uid is not None and ln.Feature.filter(uid=uid).one_or_none() is None:
+        feature.uid = uid
+    return feature.save()
 
 
 def _optional(feature: ln.Feature):
@@ -195,7 +214,7 @@ def ensure_git_commit_features() -> dict[str, ln.Feature]:
         ),
         "created_at": _get_or_create_feature(
             "created_at",
-            "datetime",
+            "datetime[UTC]",
             feature_type,
             values_through="created_at",
             uid=GIT_COMMITS_FEATURE_UIDS["created_at"],
@@ -250,6 +269,21 @@ def require_product(name: str) -> ln.Record:
     return product
 
 
+def _drop_stale_members(schema: ln.Schema, desired: list) -> bool:
+    """Remove members that share a desired feature's name but not its uid."""
+    desired_names = {feature.name for feature in desired}
+    desired_uids = {feature.uid for feature in desired}
+    stale = [
+        member
+        for member in schema.features.all()
+        if member.name in desired_names and member.uid not in desired_uids
+    ]
+    if not stale:
+        return False
+    schema.remove(stale)
+    return True
+
+
 def ensure_git_commits_schema(
     feature: ln.Feature | None = None,
 ) -> ln.Schema:
@@ -264,9 +298,17 @@ def ensure_git_commits_schema(
     itype_changed = schema.itype != FEATURE_UID_ITYPE
     if itype_changed:
         schema.itype = FEATURE_UID_ITYPE
-    member_uids = {member.uid for member in schema.features.all()}
     # hash16 and product are required. The other schema features are optional.
     # benchmarks is a GitCommits feature and is not a member of this schema.
+    desired = [
+        git_features["hash16"],
+        product,
+        git_features["coverage"],
+        git_features["coverage_xml"],
+        git_features["created_at"],
+    ]
+    replaced = _drop_stale_members(schema, desired)
+    member_uids = {member.uid for member in schema.features.all()}
     missing_required = [
         item
         for item in (git_features["hash16"], product)
@@ -283,7 +325,7 @@ def ensure_git_commits_schema(
         schema.features.add(*missing_required)
     if missing_optional:
         schema.add(missing_optional, optional=True)
-    elif type_changed or missing_required or itype_changed:
+    elif type_changed or missing_required or itype_changed or replaced:
         schema.save(print_hash_mutation_warning=False)
     return schema
 
@@ -311,7 +353,7 @@ def _base_features(feature_type: ln.Feature) -> tuple[list, list]:
     python_version = _get_or_create_feature("python_version", str, feature_type)
     created_at = _get_or_create_feature(
         "created_at",
-        "datetime64[ns, UTC]",
+        "datetime[UTC]",
         feature_type,
         values_through="created_at",
     )
@@ -351,16 +393,21 @@ def _sync_schema(name: str, required: list, optional: list, *, uid: str) -> ln.S
     schema.name = name
     schema.type = schema_type
     schema.itype = FEATURE_UID_ITYPE
-    existing = {feature.name for feature in schema.features.all()}
-    missing_required = [feature for feature in required if feature.name not in existing]
-    missing_optional = [feature for feature in optional if feature.name not in existing]
+    replaced = _drop_stale_members(schema, [*required, *optional])
+    member_uids = {feature.uid for feature in schema.features.all()}
+    missing_required = [
+        feature for feature in required if feature.uid not in member_uids
+    ]
+    missing_optional = [
+        feature for feature in optional if feature.uid not in member_uids
+    ]
     if missing_required:
         schema.features.add(*missing_required)
         changed = True
     if missing_optional:
         schema.add(missing_optional, optional=True)
         changed = False
-    elif changed:
+    elif changed or replaced:
         schema.save(print_hash_mutation_warning=False)
     return schema
 
