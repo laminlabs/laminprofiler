@@ -384,7 +384,7 @@ def _import_profile_source(script: Path, name: str) -> str:
         f"    getattr(module, {name!r})()\n"
         "finally:\n"
         "    profiler.stop()\n"
-        "print(profiler.output_text(unicode=True, color=False), end='')\n"
+        "print(profiler.output_text(unicode=True, color=True), end='')\n"
     )
 
 

@@ -61,7 +61,7 @@ def pytest_runtest_call(item: pytest.Item):
             state["target"](*args, **kwargs)
         finally:
             profiler.stop()
-        profile_text = profiler.output_text(unicode=True, color=False)
+        profile_text = profiler.output_text(unicode=True, color=True)
         profile_dir = os.environ.get("LAMINPROFILER_PROFILE_DIR")
         if profile_dir:
             path = Path(profile_dir) / f"{_safe_name(item.nodeid)}.txt"
