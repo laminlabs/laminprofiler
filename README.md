@@ -1,6 +1,6 @@
-# laminprofiler: Track benchmarking, profiling, and other software quality metrics
+# laminprofiler: Track benchmarks, profiles, and other software quality metrics
 
-Runs are written to `laminlabs/lamindb-dev` on a local run and on a GitHub `push`. Pull requests still enforce `--threshold` and do not write.
+Usage example in GitHub Actions: https://github.com/laminlabs/lamin-cli/blob/main/.github/workflows/build.yml
 
 ## Track benchmarks
 
@@ -32,7 +32,3 @@ laminprofiler coverage coverage.xml
 All artifacts and high-level metrics are joined on tracked git commits:
 
 <img width="800" src="https://lamin-site-assets.s3.amazonaws.com/.lamindb/W2jE4ucJXTCB6xXe0000.png" >
-
-## Usage in CI
-
-Example: https://github.com/laminlabs/lamin-cli/blob/main/.github/workflows/build.yml
