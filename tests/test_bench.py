@@ -127,6 +127,7 @@ def test_function_benchmark_median_excludes_import_and_saves_a_profile(tmp_path:
     assert result.source.startswith("def profile_fast")
     assert result.duration < 0.2
     assert "Duration:" in result.profile_text
+    assert "\033[" in result.profile_text
     assert result.benchmark_json is not None
     assert '"median"' in result.benchmark_json
 
